@@ -1,21 +1,26 @@
-//
-//  ContentView.swift
-//  HabitTracking
-//
-//  Created by Guru chandran E on 04/06/26.
-//
-
 import SwiftUI
 
 struct ContentView: View {
+    @State private var repo = Repository.shared
+    @State private var isLoggedIn = false
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        Group {
+            if isLoggedIn {
+                UserScreen()
+                    .transition(.opacity)
+            } else {
+                AuthScreen(onLoginSuccess: {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        isLoggedIn = true
+                    }
+                })
+                .transition(.opacity)
+            }
         }
-        .padding()
+        .onAppear {
+            isLoggedIn = (repo.loggedInUser != nil)
+        }
     }
 }
 
