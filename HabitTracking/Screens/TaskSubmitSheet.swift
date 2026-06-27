@@ -21,12 +21,16 @@ struct TaskSubmitSheet: View {
     @State private var showDropdown: Bool = false
 
     // Picker presentation
-    @State private var showPhotoCamera: Bool = false
     @State private var showVideoCamera: Bool = false
     @State private var showDocumentPicker: Bool = false
     @State private var showAudioPicker: Bool = false
     @State private var showTimePicker: Bool = false
     @State private var pickedTime: Date = .init()
+
+   
+    @State private var showPhotoSourceDialog: Bool = false
+    @State private var showPhotoPicker: Bool = false
+    @State private var photoUseCamera: Bool = true
 
     // Inline voice recorder
     @State private var showAudioRecorder: Bool = false
@@ -107,16 +111,28 @@ struct TaskSubmitSheet: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .fullScreenCover(isPresented: $showPhotoCamera) {
-            CameraPicker(
-                mediaType: .photo,
-                onCapture: { url in
-                    proofValue = url.path
-                    showPhotoCamera = false
-                },
-                onCancel: { showPhotoCamera = false }
-            )
-            .ignoresSafeArea()
+        .fullScreenCover(isPresented: $showPhotoPicker) {
+            if photoUseCamera {
+                CameraPicker(
+                    mediaType: .photo,
+                    onCapture: { url in
+                        proofValue = url.path
+                        showPhotoPicker = false
+                    },
+                    onCancel: { showPhotoPicker = false }
+                )
+                .ignoresSafeArea()
+            } else {
+                DocumentPicker(
+                    contentTypes: [.image],
+                    onPick: { url in
+                        proofValue = url.path
+                        showPhotoPicker = false
+                    },
+                    onCancel: { showPhotoPicker = false }
+                )
+                .ignoresSafeArea()
+            }
         }
         .fullScreenCover(isPresented: $showVideoCamera) {
             CameraPicker(
@@ -154,6 +170,17 @@ struct TaskSubmitSheet: View {
         .sheet(isPresented: $showTimePicker) {
             timePickerSheet
         }
+        .confirmationDialog("Add Photo Proof", isPresented: $showPhotoSourceDialog, titleVisibility: .visible) {
+            Button("📸 Open Camera") {
+                photoUseCamera = true
+                showPhotoPicker = true
+            }
+            Button("📁 Choose from File") {
+                photoUseCamera = false
+                showPhotoPicker = true
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     // MARK: - Proof section
@@ -163,7 +190,7 @@ struct TaskSubmitSheet: View {
         if isPhoto || isVideo || isAudio || isDoc {
             if proofValue == nil {
                 if isPhoto {
-                    pickButton("📸 Open Camera \(countLabel)") { showPhotoCamera = true }
+                    pickButton("📷 Add Photo \(countLabel)") { showPhotoSourceDialog = true }
                 } else if isVideo {
                     pickButton("🎥 Record Video \(countLabel)") { showVideoCamera = true }
                 } else if isDoc {

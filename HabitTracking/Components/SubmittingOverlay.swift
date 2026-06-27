@@ -8,7 +8,10 @@ struct SubmittingOverlay: View {
             Color.black.opacity(0.7).ignoresSafeArea()
 
             VStack(spacing: 0) {
-                GIFImage(name: "habit", contentMode: .scaleAspectFit)
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(.white)
+                    .scaleEffect(1.6)
                     .frame(width: 180, height: 180)
 
                 Spacer().frame(height: 24)
