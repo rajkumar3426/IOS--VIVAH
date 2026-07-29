@@ -59,7 +59,32 @@ struct ScoreboardPositionKey: PreferenceKey {
     }
 }
 
+/// PreferenceKey for the bubble container's frame, in the same global space as
+/// [ScoreboardPositionKey] — the bubble's start point and its fallback target
+/// are derived from this frame, so the two must be measured alike.
+struct ContainerFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let v = nextValue()
+        if v != .zero { value = v }
+    }
+}
+
 extension View {
+    /// Attach to the root container so its global frame propagates up. Measured
+    /// rather than taken from the screen, so it stays correct wherever the app
+    /// does not own the whole display.
+    func reportingContainerFrame() -> some View {
+        background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: ContainerFrameKey.self,
+                    value: proxy.frame(in: .global)
+                )
+            }
+        )
+    }
+
     /// Attach to the points counter so its position propagates up via preference.
     func reportingScoreboardPosition() -> some View {
         background(

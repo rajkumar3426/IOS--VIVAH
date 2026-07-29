@@ -25,6 +25,12 @@ struct TaskApiData: Decodable {
     let todayTotalPoints: Int?
     let totalPoints: Int?
     let totalStrikePoints: Int?
+    let levelId: Int?
+    let levelName: String?
+    let medalName: String?
+    let medalImage: String?
+    let rewardName: String?
+    let rewardImage: String?
     let lifeLinePopup: ApiLifelinePopup?
     let taskInfo: [ApiTaskInfo]?
 }
@@ -37,7 +43,7 @@ struct ApiUserInfo: Decodable {
     let dob: String?
     let bloodGroup: String?
     let coachId: String?
-    let level: Int?
+    let levelId: Int?
     let lifeLinePass: Int?
 }
 
@@ -157,6 +163,65 @@ struct UseLifelineResponse: Decodable {
     let status: Int
     let message: String
     let remainingLifeLine: Int?
+}
+
+// MARK: - Change password (shares the login_tasklist_response.php endpoint,
+// dispatched via `action`). Field names mirror the PHP contract: the member
+// flow keys off `userName` (role defaults to "member"), `newPassword` carries
+// the new plain password, and `changedBy` (required by the server) is the
+// username of whoever is performing the change. `loginUserId` is optional and
+// only used by the server for the leader/coach flow.
+
+struct ChangePasswordRequest: Encodable {
+    let action: String
+    let userName: String
+    let role: String
+    let newPassword: String
+    let changedBy: String
+    let loginUserId: Int
+
+    init(
+        userName: String,
+        role: String = "member",
+        newPassword: String,
+        changedBy: String,
+        loginUserId: Int = 0,
+        action: String = "change_password"
+    ) {
+        self.action = action
+        self.userName = userName
+        self.role = role
+        self.newPassword = newPassword
+        self.changedBy = changedBy
+        self.loginUserId = loginUserId
+    }
+}
+
+struct ChangePasswordResponse: Decodable {
+    let status: Int
+    let message: String
+    let emailSentTo: String?
+    let emailSent: Bool?
+}
+
+// MARK: - Logout (shares the login_tasklist_response.php endpoint, dispatched
+// via `action`). `loginUserId` is optional (0 = omit); the server only uses it
+// to stamp last-activity on tbl_login_users and always destroys the PHP
+// session regardless.
+
+struct LogoutRequest: Encodable {
+    let action: String
+    let loginUserId: Int
+
+    init(loginUserId: Int = 0, action: String = "logout") {
+        self.action = action
+        self.loginUserId = loginUserId
+    }
+}
+
+struct LogoutResponse: Decodable {
+    let status: Int
+    let message: String
 }
 
 // MARK: - AnyEncodable

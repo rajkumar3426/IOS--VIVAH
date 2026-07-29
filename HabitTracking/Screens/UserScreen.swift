@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct UserScreen: View {
+    var onLogout: () -> Void = {}
+
     @State private var repo = Repository.shared
 
     // Data
@@ -17,6 +19,10 @@ struct UserScreen: View {
     @State private var isSubmitting: Bool = false
     @State private var flyingBubbles: [FlyingBubbleData] = []
     @State private var scoreboardPosition: CGPoint = .zero
+    /// Root container frame in global coordinates — the space flying bubbles
+    /// are positioned in. Measured rather than taken from the screen so it
+    /// stays correct in split view and on iPad.
+    @State private var containerFrame: CGRect = .zero
 
     // Lifeline
     @State private var pendingLifelinePopup: LifelinePopupData?
@@ -45,7 +51,7 @@ struct UserScreen: View {
                         }
                     default:
                         if let p = userProfile {
-                            ProfileTab(profile: p)
+                            ProfileTab(profile: p, onLogout: onLogout)
                         } else {
                             placeholderTab(text: "Loading…")
                         }
@@ -86,6 +92,10 @@ struct UserScreen: View {
             }
         }
         .ignoresSafeArea(edges: .bottom)
+        .reportingContainerFrame()
+        .onPreferenceChange(ContainerFrameKey.self) { frame in
+            containerFrame = frame
+        }
         .task { await refresh(triggerLifelinePopup: true) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await refresh(triggerLifelinePopup: true) } }
@@ -135,7 +145,7 @@ struct UserScreen: View {
                     Text("Hello, \(userProfile?.userName ?? repo.loggedInUser?.userName ?? "")")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
-                    Text("Level \(userProfile?.level ?? 1)")
+                    Text("Level \(userProfile?.levelNumber ?? 1)")
                         .font(.system(size: 12))
                         .foregroundColor(.white.opacity(0.8))
                 }
@@ -293,10 +303,13 @@ struct UserScreen: View {
             }
 
             // 2) Submit
+            // Blank-safe: the refreshed profile carries "" when the server
+            // omits userInfo.userId, and an empty id makes work_flow.php
+            // answer "Session expired".
             let result = await repo.submitTask(
                 taskId: taskData.taskId,
-                userId: userProfile?.userId ?? user.userId,
-                userName: userProfile?.userName ?? user.userName,
+                userId: userProfile?.userId.nonBlank ?? user.userId,
+                userName: userProfile?.userName.nonBlank ?? user.userName,
                 imageData: finalProof,
                 proofCount: taskData.currentProofCount + 1,
                 inputVal: input
@@ -319,15 +332,16 @@ struct UserScreen: View {
                     userProfile = apiUser
                 }
                 if sub.awardedPoints > 0 {
-                    // Bubble starts from bottom-center of the screen and flies
-                    // to the scoreboard.
-                    let screen = UIScreen.main.bounds
-                    let startPos = CGPoint(x: screen.midX, y: screen.maxY - 140)
+                    // Bubble starts from bottom-center of the container and
+                    // flies to the scoreboard. Both are measured in the global
+                    // space, so the two coordinates line up.
+                    let bounds = containerFrame
+                    let startPos = CGPoint(x: bounds.midX, y: bounds.maxY - 140)
                     let bubble = FlyingBubbleData(
                         value: sub.awardedPoints,
                         startPos: startPos,
                         targetPos: scoreboardPosition == .zero
-                            ? CGPoint(x: screen.maxX - 50, y: 70)
+                            ? CGPoint(x: bounds.maxX - 50, y: bounds.minY + 70)
                             : scoreboardPosition,
                         onArrive: {
                             if let apiUser = apiUser {

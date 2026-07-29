@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Level tab — gradient hero with Total Points + Level + Strike Points,
-/// then LifelineStatCard, then MilestonesSection.
+/// then LifelineStatCard, then LevelRewardSection.
 struct LevelTab: View {
     let profile: LoginData
 
@@ -12,7 +12,7 @@ struct LevelTab: View {
                 Spacer().frame(height: 12)
                 LifelineStatCard(count: profile.lifeLinePass)
                 Spacer().frame(height: 24)
-                MilestonesSection(currentLevel: profile.level)
+                LevelRewardSection(profile: profile)
                 Spacer().frame(height: 32)
             }
             .padding(.horizontal, 24)
@@ -60,7 +60,7 @@ struct LevelTab: View {
                 statColumn(
                     icon: "star.fill",
                     label: "Your Level",
-                    value: "\(profile.level)",
+                    value: "\(profile.levelNumber)",
                     suffix: "Lv"
                 )
 
@@ -116,8 +116,6 @@ struct LifelineStatCard: View {
     private let pink     = Color(red: 0xE9 / 255.0, green: 0x1E / 255.0, blue: 0x63 / 255.0)
     private let pinkDeep = Color(red: 0xAD / 255.0, green: 0x14 / 255.0, blue: 0x57 / 255.0)
 
-    @State private var beat: Bool = false
-
     var body: some View {
         ZStack(alignment: .topTrailing) {
             // Glassy highlight blob
@@ -148,11 +146,10 @@ struct LifelineStatCard: View {
                             .foregroundColor(pinkDeep.opacity(0.75))
                     } else {
                         HStack(spacing: 4) {
-                            ForEach(0..<min(count, 10), id: \.self) { idx in
+                            ForEach(0..<min(count, 10), id: \.self) { _ in
                                 Image(systemName: "heart.fill")
                                     .resizable().scaledToFit().frame(width: 22, height: 22)
                                     .foregroundColor(pink)
-                                    .scaleEffect(staggeredScale(for: idx))
                             }
                         }
                     }
@@ -180,19 +177,6 @@ struct LifelineStatCard: View {
             RoundedRectangle(cornerRadius: 20)
                 .stroke(Color.white.opacity(0.7), lineWidth: 1)
         )
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
-                beat = true
-            }
-        }
-    }
-
-    private func staggeredScale(for index: Int) -> CGFloat {
-        // Mirrors Android's per-heart phase stagger.
-        let base: CGFloat = beat ? 1.18 : 1.0
-        let phase: CGFloat = base - 1.0
-        let staggered = 1.0 + phase * (0.4 + 0.6 * CGFloat(((index + 1) % 3)) / 2.0)
-        return staggered
     }
 }
 
@@ -200,8 +184,10 @@ struct LifelineStatCard: View {
     LevelTab(profile: LoginData(
         userId: "1", userName: "sathya", mobileNumber: "9999",
         email: "s@x.com", dob: "2000-01-01", bloodGroup: "O+",
-        coachId: "C-1", level: 8, lifeLinePass: 3,
+        coachId: "C-1", levelId: 8, lifeLinePass: 3,
         todayTotalPoints: 40, totalPoints: 200, totalStrikePoints: 7,
+        levelName: "Level 8", medalName: "Gold Medal", medalImage: "",
+        rewardName: "Premium Badge", rewardImage: "",
         lifelinePopup: nil
     ))
 }

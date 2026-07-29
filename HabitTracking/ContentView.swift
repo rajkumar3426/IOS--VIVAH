@@ -7,8 +7,12 @@ struct ContentView: View {
     var body: some View {
         Group {
             if isLoggedIn {
-                UserScreen()
-                    .transition(.opacity)
+                UserScreen(onLogout: {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        isLoggedIn = false
+                    }
+                })
+                .transition(.opacity)
             } else {
                 AuthScreen(onLoginSuccess: {
                     withAnimation(.easeInOut(duration: 0.25)) {

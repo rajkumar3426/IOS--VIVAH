@@ -11,6 +11,41 @@ final class Repository {
 
     private init() {}
 
+    // MARK: - Session
+
+    /// Clears the cached session so the app returns to a signed-out state.
+    /// The PHP session cookie goes with it — otherwise the next login would
+    /// reuse the previous user's PHPSESSID.
+    func logout() {
+        loggedInUser = nil
+        api.clearSession()
+    }
+
+    /// Caches a fresh userId on the session, ignoring blanks so a response that
+    /// omits `userInfo.userId` can never wipe a good id out of the session.
+    private func cacheUserId(_ userId: String?) {
+        guard let id = userId, !id.isEmpty else { return }
+        loggedInUser?.userId = id
+    }
+
+    /// Resolves the userId to send with authenticated calls. Prefers
+    /// `preferred` (normally the freshest profile from the task-list refresh),
+    /// falls back to the cached session, and as a last resort re-logs in with
+    /// the cached credentials. The server rejects a blank userId as "Session
+    /// expired", so recovering it here keeps that misleading error off the
+    /// screen. Returns "" only when nothing can recover it — the caller must
+    /// then ask the user to sign in again.
+    func resolveUserId(preferred: String? = nil) async -> String {
+        if let p = preferred, !p.isEmpty { return p }
+        if let cached = loggedInUser?.userId, !cached.isEmpty { return cached }
+
+        guard let user = loggedInUser, !user.password.isEmpty else { return "" }
+        print("[SESSION] userId is blank — re-logging in as \(user.userName) to recover it")
+        let recovered = await performLogin(userName: user.userName, password: user.password)
+        guard let id = recovered.data?.userId, !id.isEmpty else { return "" }
+        return id
+    }
+
     // MARK: - Login
 
     func performLogin(userName: String, password: String) async -> ApiResponse<LoginData> {
@@ -31,11 +66,16 @@ final class Repository {
                 dob: userInfo.dob ?? "",
                 bloodGroup: userInfo.bloodGroup ?? "",
                 coachId: userInfo.coachId ?? "",
-                level: userInfo.level ?? 1,
+                levelId: userInfo.levelId ?? 1,
                 lifeLinePass: userInfo.lifeLinePass ?? 0,
                 todayTotalPoints: apiData.todayTotalPoints ?? 0,
                 totalPoints: apiData.totalPoints ?? 0,
                 totalStrikePoints: apiData.totalStrikePoints ?? 0,
+                levelName: apiData.levelName ?? "",
+                medalName: apiData.medalName ?? "",
+                medalImage: apiData.medalImage ?? "",
+                rewardName: apiData.rewardName ?? "",
+                rewardImage: apiData.rewardImage ?? "",
                 lifelinePopup: apiData.lifeLinePopup.map { pop in
                     LifelinePopupData(
                         showPopup: (pop.showPopup ?? 0) == 1,
@@ -96,11 +136,16 @@ final class Repository {
                     dob: userInfo.dob ?? "",
                     bloodGroup: userInfo.bloodGroup ?? "",
                     coachId: userInfo.coachId ?? "",
-                    level: userInfo.level ?? 1,
+                    levelId: userInfo.levelId ?? 1,
                     lifeLinePass: userInfo.lifeLinePass ?? 0,
                     todayTotalPoints: apiData.todayTotalPoints ?? 0,
                     totalPoints: apiData.totalPoints ?? 0,
                     totalStrikePoints: apiData.totalStrikePoints ?? 0,
+                    levelName: apiData.levelName ?? "",
+                    medalName: apiData.medalName ?? "",
+                    medalImage: apiData.medalImage ?? "",
+                    rewardName: apiData.rewardName ?? "",
+                    rewardImage: apiData.rewardImage ?? "",
                     lifelinePopup: apiData.lifeLinePopup.map { pop in
                         LifelinePopupData(
                             showPopup: (pop.showPopup ?? 0) == 1,
@@ -111,6 +156,10 @@ final class Repository {
                     }
                 )
             }
+
+            // Keep the session's userId fresh; blanks are ignored so a
+            // response without userInfo.userId leaves the good id intact.
+            cacheUserId(loginData?.userId)
 
             return (loginData, tasks)
         } catch {
@@ -129,6 +178,23 @@ final class Repository {
         proofCount: Int,
         inputVal: String?
     ) async -> ApiResponse<SubmissionResult> {
+        // Never post a blank userId — work_flow.php answers that with
+        // "Session expired", which reads as a logged-out user when in fact the
+        // id just went missing from a task-list response. Recover it (from the
+        // cached session, or a silent re-login) before going near the network.
+        let resolvedUserId = await resolveUserId(preferred: userId)
+        guard !resolvedUserId.isEmpty else {
+            print("[SUBMIT_FLOW] Aborting submit: userId could not be resolved for \(userName)")
+            return ApiResponse(
+                status: 1,
+                message: "Could not verify your account. Please log in again.",
+                data: nil
+            )
+        }
+        if resolvedUserId != userId {
+            print("[SUBMIT_FLOW] userId recovered as \(resolvedUserId) (was '\(userId)')")
+        }
+
         let typedInput: AnyEncodable?
         if let v = inputVal {
             if let i = Int(v) {
@@ -145,7 +211,7 @@ final class Repository {
         let req = WorkflowSubmitRequest(
             id: UUID().uuidString,
             taskId: taskId,
-            userId: userId,
+            userId: resolvedUserId,
             userName: userName,
             proofInfo: imageData,
             proofCount: proofCount,
@@ -159,7 +225,7 @@ final class Repository {
                 message: resp.message,
                 data: SubmissionResult(
                     taskId: resp.data?.taskId ?? taskId,
-                    userId: resp.data?.userId ?? userId,
+                    userId: resp.data?.userId.flatMap { $0.isEmpty ? nil : $0 } ?? resolvedUserId,
                     awardedPoints: resp.data?.awardedPoints ?? 0,
                     awardedGrade: resp.data?.awardedGrade ?? "Not Eligible",
                     level: 1,
@@ -172,7 +238,7 @@ final class Repository {
                 message: "Network Error: \(error)",
                 data: SubmissionResult(
                     taskId: taskId,
-                    userId: userId,
+                    userId: resolvedUserId,
                     awardedPoints: 0,
                     awardedGrade: "Not Eligible",
                     level: 1,
@@ -193,6 +259,54 @@ final class Repository {
                 return ApiResponse(status: 0, message: resp.message, data: resp.remainingLifeLine ?? 0)
             }
             return ApiResponse(status: 1, message: resp.message, data: nil)
+        } catch {
+            return ApiResponse(status: 1, message: "Network Error: \(error)", data: nil)
+        }
+    }
+
+    // MARK: - Account
+
+    /// Changes the logged-in member's password. Matches the PHP contract on
+    /// login_tasklist_response.php (action = change_password): the member flow
+    /// is keyed off `userName`, `changedBy` records who performed the change
+    /// (the member themselves here), and the server sends a confirmation
+    /// email. The old password is not sent — the server does not verify it.
+    func changePassword(
+        userName: String,
+        newPassword: String,
+        role: String = "member"
+    ) async -> ApiResponse<Bool> {
+        let req = ChangePasswordRequest(
+            userName: userName,
+            role: role,
+            newPassword: newPassword,
+            changedBy: userName
+        )
+        do {
+            let resp = try await api.changePassword(req)
+            guard resp.status == 0 else {
+                return ApiResponse(status: 1, message: resp.message, data: nil)
+            }
+            // Keep the cached credential in sync so subsequent silent refresh
+            // calls use the new password.
+            loggedInUser?.password = newPassword
+            return ApiResponse(status: 0, message: resp.message, data: true)
+        } catch {
+            return ApiResponse(status: 1, message: "Network Error: \(error)", data: nil)
+        }
+    }
+
+    /// Notifies the server of a logout (action = logout) then clears the local
+    /// session. `loginUserId` is optional — pass 0 to omit it, in which case
+    /// the server skips the tbl_login_users activity stamp and just destroys
+    /// its session. The local session is cleared regardless of the network
+    /// result.
+    @discardableResult
+    func logoutRemote(loginUserId: Int = 0) async -> ApiResponse<Bool> {
+        defer { logout() }
+        do {
+            let resp = try await api.logout(LogoutRequest(loginUserId: loginUserId))
+            return ApiResponse(status: resp.status, message: resp.message, data: resp.status == 0)
         } catch {
             return ApiResponse(status: 1, message: "Network Error: \(error)", data: nil)
         }

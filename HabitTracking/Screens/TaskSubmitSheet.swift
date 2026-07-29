@@ -63,21 +63,44 @@ struct TaskSubmitSheet: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(spacing: 0) {
-                    GIFImage(name: gifAsset(for: lowerTitle))
-                        .frame(width: 150, height: 150)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                    // Task animation framed in a soft brand-tinted container
+                    // for a cleaner presentation than a bare cropped GIF.
+                    ZStack {
+                        LinearGradient(
+                            colors: [
+                                Color.primaryBlue.opacity(0.10),
+                                Color.darkBlue.opacity(0.06)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        GIFImage(name: gifAsset(for: lowerTitle))
+                            .frame(width: 104, height: 104)
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                    }
+                    .frame(width: 132, height: 132)
+                    .clipShape(RoundedRectangle(cornerRadius: 28))
 
-                    Spacer().frame(height: 24)
+                    Spacer().frame(height: 20)
 
                     Text(taskData.title)
                         .font(.system(size: 22, weight: .heavy))
                         .foregroundColor(.darkBlue)
                         .multilineTextAlignment(.center)
 
-                    Text("Reward: +\(taskData.earnedPoints) Points")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.successGreen)
-                        .padding(.top, 2)
+                    Spacer().frame(height: 8)
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "star.fill")
+                            .resizable().scaledToFit()
+                            .frame(width: 14, height: 14)
+                            .foregroundColor(.primaryBlue)
+                        Text("Reward: +\(taskData.earnedPoints) Points")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(.primaryBlue)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.primaryBlue.opacity(0.10)))
 
                     Spacer().frame(height: 24)
 

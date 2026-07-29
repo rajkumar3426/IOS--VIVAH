@@ -4,8 +4,6 @@ struct TaskUserCard: View {
     let taskData: TaskData
     let onTap: () -> Void
 
-    @State private var pulse: Bool = false
-
     private var isDone: Bool { taskData.taskStatus == 0 }
 
     var body: some View {
@@ -58,7 +56,7 @@ struct TaskUserCard: View {
                 VStack(spacing: 0) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.white.opacity(isDone ? 0.15 : 0.0))
+                            .fill(Color.white.opacity(isDone ? 0.18 : 0.12))
                             .frame(width: imageBox, height: imageBox)
                         TaskIconImage(title: taskData.title)
                             .frame(width: imageInner, height: imageInner)
@@ -126,15 +124,8 @@ struct TaskUserCard: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .shadow(color: Color.black.opacity(0.18), radius: isDone ? 10 : 8, x: 0, y: 4)
-            .scaleEffect(pulse ? 1.03 : 1.0)
-            .onAppear {
-                guard !isDone else { return }
-                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-            }
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .shadow(color: Color.black.opacity(0.18), radius: isDone ? 6 : 5, x: 0, y: 2)
             .contentShape(Rectangle())
             .onTapGesture { onTap() }
         }
@@ -170,11 +161,11 @@ private struct TaskIconImage: View {
         if let frame = GIFImage.firstFrame(named: assetName) {
             Image(uiImage: frame)
                 .resizable()
-                .aspectRatio(contentMode: .fill)
+                .aspectRatio(contentMode: .fit)
         } else {
             Image(assetName)
                 .resizable()
-                .aspectRatio(contentMode: .fill)
+                .aspectRatio(contentMode: .fit)
         }
     }
 }

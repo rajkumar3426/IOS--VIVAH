@@ -12,6 +12,9 @@ struct AuthScreen: View {
     @State private var repo = Repository.shared
     @Environment(\.colorScheme) private var colorScheme
 
+    @FocusState private var usernameFocused: Bool
+    @FocusState private var passwordFocused: Bool
+
     var body: some View {
         ZStack {
             backgroundView.ignoresSafeArea()
@@ -22,26 +25,44 @@ struct AuthScreen: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: .infinity)
-                        .frame(height: 120)
-                        .padding(.bottom, 16)
+                        .frame(height: 96)
+                        .padding(.bottom, 8)
 
                     Text("Welcome Back")
-                        .font(.system(size: 28, weight: .bold))
+                        .font(.system(size: 26, weight: .heavy))
                         .foregroundColor(colorScheme == .dark ? .white : .black)
-                        .padding(.bottom, 16)
 
-                    TextField("Username", text: $username)
-                        .textContentType(.username)
-                        .autocorrectionDisabled(true)
-                        .textInputAutocapitalization(.never)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color.gray.opacity(0.4), lineWidth: 1)
-                        )
+                    Text("Sign in to continue your journey")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                        .padding(.bottom, 8)
 
-                    HStack {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.fill")
+                            .foregroundColor(usernameFocused ? .primaryBlue : .gray)
+                            .frame(width: 20)
+
+                        TextField("Username", text: $username)
+                            .textContentType(.username)
+                            .autocorrectionDisabled(true)
+                            .textInputAutocapitalization(.never)
+                            .focused($usernameFocused)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 14)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(
+                                usernameFocused ? Color.primaryBlue : Color.gray.opacity(0.4),
+                                lineWidth: usernameFocused ? 1.5 : 1
+                            )
+                    )
+
+                    HStack(spacing: 10) {
+                        Image(systemName: "lock.fill")
+                            .foregroundColor(passwordFocused ? .primaryBlue : .gray)
+                            .frame(width: 20)
+
                         Group {
                             if passwordVisible {
                                 TextField("Password", text: $password)
@@ -52,6 +73,7 @@ struct AuthScreen: View {
                         .textContentType(.password)
                         .autocorrectionDisabled(true)
                         .textInputAutocapitalization(.never)
+                        .focused($passwordFocused)
 
                         Button {
                             passwordVisible.toggle()
@@ -63,8 +85,11 @@ struct AuthScreen: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 14)
                     .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color.gray.opacity(0.4), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(
+                                passwordFocused ? Color.primaryBlue : Color.gray.opacity(0.4),
+                                lineWidth: passwordFocused ? 1.5 : 1
+                            )
                     )
 
                     Button(action: doLogin) {
@@ -82,15 +107,20 @@ struct AuthScreen: View {
                         .frame(height: 56)
                     }
                     .disabled(isLoading)
-                    .padding(.top, 16)
+                    .padding(.top, 8)
 
-                    Text("Don't have an account? Contact Administrator")
-                        .font(.system(size: 10))
-                        .foregroundColor(.gray)
-                        .padding(.top, 8)
-                        .lineLimit(1)
+                    HStack(spacing: 0) {
+                        Text("Don't have an account? ")
+                            .font(.system(size: 11))
+                            .foregroundColor(.gray)
+                        Text("Contact Administrator")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.primaryBlue)
+                    }
+                    .lineLimit(1)
                 }
-                .padding(24)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 32)
                 .background(
                     RoundedRectangle(cornerRadius: 32)
                         .fill(colorScheme == .dark ? Color(white: 0.12) : Color.white)

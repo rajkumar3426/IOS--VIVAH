@@ -6,7 +6,6 @@ struct CompletedTaskSheet: View {
     let taskData: TaskData
 
     @State private var showProofPreview: Bool = false
-    @State private var gifScale: CGFloat = 1.0
 
     private var lowerTitle: String { taskData.title.lowercased() }
 
@@ -34,15 +33,23 @@ struct CompletedTaskSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                GIFImage(name: gifAsset(for: lowerTitle))
-                    .frame(width: 160, height: 160)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .scaleEffect(gifScale)
-                    .onAppear {
-                        withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                            gifScale = 1.04
-                        }
-                    }
+                // Task animation framed in a soft brand-tinted container to
+                // match the task-detail sheet for a consistent look.
+                ZStack {
+                    LinearGradient(
+                        colors: [
+                            Color.primaryBlue.opacity(0.10),
+                            Color.darkBlue.opacity(0.06)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    GIFImage(name: gifAsset(for: lowerTitle))
+                        .frame(width: 104, height: 104)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                }
+                .frame(width: 132, height: 132)
+                .clipShape(RoundedRectangle(cornerRadius: 28))
 
                 Spacer().frame(height: 20)
 

@@ -1,5 +1,13 @@
 import Foundation
 
+extension String {
+    /// `nil` when the string is empty or whitespace-only — lets call sites
+    /// fall back with `??` instead of silently sending a blank value.
+    var nonBlank: String? {
+        trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self
+    }
+}
+
 struct ApiResponse<T> {
     let status: Int
     let message: String
@@ -14,12 +22,33 @@ struct LoginData {
     let dob: String
     let bloodGroup: String
     let coachId: String
-    let level: Int
+    let levelId: Int
     let lifeLinePass: Int
     let todayTotalPoints: Int
     let totalPoints: Int
     let totalStrikePoints: Int
+    /// Level / medal / reward info served in the `data` block. Empty strings
+    /// mean the server has nothing to show yet — the UI falls back to an
+    /// "in progress" placeholder in that case.
+    var levelName: String = ""
+    var medalName: String = ""
+    var medalImage: String = ""
+    var rewardName: String = ""
+    var rewardImage: String = ""
     let lifelinePopup: LifelinePopupData?
+}
+
+extension LoginData {
+    /// Pulls the numeric part out of the server-provided `levelName`
+    /// (e.g. "Level 3" -> 3). Falls back to `levelId` when the name has
+    /// no digits.
+    var levelNumber: Int {
+        guard let range = levelName.range(of: "\\d+", options: .regularExpression),
+              let n = Int(levelName[range]) else {
+            return levelId
+        }
+        return n
+    }
 }
 
 /// Mirrors the server's `lifeLinePopup` block. `showPopup == true` means the
@@ -63,7 +92,9 @@ struct SubmissionResult {
 }
 
 struct AppUser {
-    let userId: String
+    /// `var` so the session can absorb a userId recovered later — see
+    /// `Repository.resolveUserId(preferred:)`.
+    var userId: String
     let userName: String
     let role: String
     var password: String
