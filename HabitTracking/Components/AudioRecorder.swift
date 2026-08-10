@@ -109,7 +109,7 @@ struct AudioRecorderView: View {
                     seconds += 1
                 }
             } catch {
-                print("AudioRecorder start failed: \(error)")
+                debugLog("AudioRecorder start failed: \(error)")
             }
         }
     }

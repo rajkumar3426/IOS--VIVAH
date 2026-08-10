@@ -48,7 +48,9 @@ struct CameraPicker: UIViewControllerRepresentable {
         case .video:
             p.mediaTypes = [UTType.movie.identifier]
             p.videoQuality = .typeMedium
-            p.videoMaximumDuration = 60
+            // Two seconds under the server's 60s ceiling on weekly_public, so a
+            // clip recorded right up to the stop is never rejected on upload.
+            p.videoMaximumDuration = TimeInterval(maxVideoSeconds)
             p.cameraCaptureMode = .video
         }
         p.delegate = context.coordinator
@@ -90,7 +92,7 @@ struct CameraPicker: UIViewControllerRepresentable {
                     parent.onCapture(tmp)
                     return
                 } catch {
-                    print("CameraPicker: failed to write photo — \(error)")
+                    debugLog("CameraPicker: failed to write photo — \(error)")
                 }
             }
             parent.onCancel()
@@ -121,7 +123,7 @@ struct CameraPicker: UIViewControllerRepresentable {
                             DispatchQueue.main.async { self.parent.onCapture(tmp) }
                             return
                         } catch {
-                            print("PHPicker: failed to write photo — \(error)")
+                            debugLog("PHPicker: failed to write photo — \(error)")
                         }
                     }
                     DispatchQueue.main.async { self.parent.onCancel() }
@@ -147,7 +149,7 @@ struct CameraPicker: UIViewControllerRepresentable {
                         try FileManager.default.copyItem(at: url, to: dst)
                         DispatchQueue.main.async { self.parent.onCapture(dst) }
                     } catch {
-                        print("PHPicker: failed to copy video — \(error)")
+                        debugLog("PHPicker: failed to copy video — \(error)")
                         DispatchQueue.main.async { self.parent.onCancel() }
                     }
                 }

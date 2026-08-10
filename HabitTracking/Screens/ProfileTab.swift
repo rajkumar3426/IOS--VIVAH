@@ -10,12 +10,22 @@ struct ProfileTab: View {
     @State private var showChangePassword: Bool = false
     @State private var showLogoutConfirm: Bool = false
 
+    /// Team 4 has no level ladder and login.php serves no personal details, so
+    /// their profile shows the habit streak and what the API does give instead.
+    private var isTeam4: Bool { profile.teamId == 4 }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
                 hero
                 Spacer().frame(height: 10)
-                personalInfoCard
+                if isTeam4 {
+                    standingCard
+                    Spacer().frame(height: 14)
+                    userInfoCard
+                } else {
+                    personalInfoCard
+                }
                 Spacer().frame(height: 16)
                 accountSecurityCard
                 Spacer().frame(height: 32)
@@ -77,16 +87,31 @@ struct ProfileTab: View {
 
             Spacer().frame(height: 8)
 
-            HStack(spacing: 6) {
-                Image(systemName: "star.fill")
-                    .resizable().scaledToFit().frame(width: 14, height: 14)
-                    .foregroundColor(.primaryBlue)
-                Text("Level \(profile.levelNumber)")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(.primaryBlue)
+            /* Team 4 has no level ladder — the badge under the name carries the
+               run they are on right now, in days. The lifetime figure sits on
+               the User Information card below. */
+            if isTeam4 {
+                /* Driven by `today_habit_count` — habits completed today, not
+                   `streak_count`. The unit still reads "day", which does not
+                   match a habit count; the wording is the open question, not
+                   the source. */
+                StreakBadge(
+                    systemImage: "heart.fill",
+                    label: "Streak",
+                    value: "\(profile.todayHabitCount) day\(profile.todayHabitCount == 1 ? "" : "s")"
+                )
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill")
+                        .resizable().scaledToFit().frame(width: 14, height: 14)
+                        .foregroundColor(.primaryBlue)
+                    Text("Level \(profile.levelNumber)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.primaryBlue)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .background(Capsule().fill(Color.primaryBlue.opacity(0.12)))
             }
-            .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(Capsule().fill(Color.primaryBlue.opacity(0.12)))
 
             if !profile.email.isEmpty {
                 Spacer().frame(height: 8)
@@ -114,19 +139,165 @@ struct ProfileTab: View {
         )
     }
 
+    // MARK: - User info card (Team 4)
+
+    /// The three figures a member actually checks, on their own card. Listed
+    /// among the identity rows they read as trivia; a rank is the one number on
+    /// this screen that changes day to day, so it gets the size to match.
+    @ViewBuilder
+    private var standingCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cardHeader("chart.bar.fill", "Your Standing")
+
+            HStack(spacing: 10) {
+                standingTile(
+                    systemImage: "rosette",
+                    value: rankDisplay(profile.teamRank),
+                    caption: "Team Rank"
+                )
+                standingTile(
+                    systemImage: "trophy.fill",
+                    value: rankDisplay(profile.overallRank),
+                    caption: "Overall Rank"
+                )
+                // Lifetime figure — the badge under the avatar already carries
+                // the run they are on right now.
+                standingTile(
+                    systemImage: "star.fill",
+                    value: "\(profile.totalStreak)",
+                    caption: "Total Streak"
+                )
+            }
+        }
+        .profileCard()
+    }
+
+    /// A rank as the server sends it: a place once one has been computed, and a
+    /// literal "-" before that, which reads better as an em dash.
+    private func rankDisplay(_ raw: String) -> String {
+        guard let place = Int(raw.trimmingCharacters(in: .whitespaces)) else { return "—" }
+        return "\(place)"
+    }
+
+    @ViewBuilder
+    private func standingTile(
+        systemImage: String,
+        value: String,
+        caption: String
+    ) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .resizable().scaledToFit()
+                .frame(width: 18, height: 18)
+                .foregroundColor(.primaryBlue)
+            Text(value)
+                .font(.system(size: 24, weight: .heavy))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(caption)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.gray)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .padding(.horizontal, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.primaryBlue.opacity(0.12),
+                            Color.primaryBlue.opacity(0.04)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.primaryBlue.opacity(0.15), lineWidth: 1)
+        )
+    }
+
+    // MARK: - User info card (Team 4)
+
+    /// login.php returns no mobile/email/dob, so a personal-details card would
+    /// be nothing but empty rows. Show what the API does give — as a compact
+    /// label/value list, since none of it ever changes and an icon tile per row
+    /// gave four unchanging facts the weight of a dashboard.
+    @ViewBuilder
+    private var userInfoCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cardHeader("person.fill", "User Information")
+
+            let rows = infoRows
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                detailRow(row.label, row.value, isLast: index == rows.count - 1)
+            }
+        }
+        .profileCard()
+    }
+
+    private var infoRows: [(label: String, value: String)] {
+        var rows: [(label: String, value: String)] = [
+            ("Name", profile.userName),
+            ("Username", profile.userId),
+            ("Team", "Team \(profile.teamId)")
+        ]
+        // The coach by name, not the id — the id means nothing to the member
+        // reading this screen.
+        if !profile.coachName.isEmpty {
+            rows.append(("Coach", profile.coachName))
+        }
+        return rows
+    }
+
+    @ViewBuilder
+    private func detailRow(_ label: String, _ value: String, isLast: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(label)
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
+                Spacer(minLength: 8)
+                Text(value.isEmpty ? "—" : value)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.vertical, 11)
+
+            if !isLast {
+                Divider().opacity(0.4)
+            }
+        }
+    }
+
+    // MARK: - Card chrome
+
+    @ViewBuilder
+    private func cardHeader(_ systemImage: String, _ title: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .foregroundColor(.primaryBlue)
+                .frame(width: 20, height: 20)
+            Text(title)
+                .font(.system(size: 16, weight: .heavy))
+        }
+        .padding(.bottom, 14)
+    }
+
     // MARK: - Personal info card
 
     @ViewBuilder
     private var personalInfoCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "person.fill")
-                    .foregroundColor(.primaryBlue)
-                    .frame(width: 20, height: 20)
-                Text("Personal Information")
-                    .font(.system(size: 16, weight: .heavy))
-            }
-            .padding(.bottom, 14)
+            cardHeader("person.fill", "Personal Information")
 
             InfoChipRow(
                 label: "Mobile",
@@ -163,14 +334,7 @@ struct ProfileTab: View {
                 accent: .primaryBlue
             )
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 24)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-        )
-        .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
-        .padding(.horizontal, 20)
+        .profileCard()
     }
 
     // MARK: - Account & Security card
@@ -180,14 +344,7 @@ struct ProfileTab: View {
     @ViewBuilder
     private var accountSecurityCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "lock.fill")
-                    .foregroundColor(.primaryBlue)
-                    .frame(width: 20, height: 20)
-                Text("Account & Security")
-                    .font(.system(size: 16, weight: .heavy))
-            }
-            .padding(.bottom, 14)
+            cardHeader("lock.fill", "Account & Security")
 
             ActionRow(
                 title: "Change Password",
@@ -210,14 +367,21 @@ struct ProfileTab: View {
                 showLogoutConfirm = true
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 24)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-        )
-        .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
-        .padding(.horizontal, 20)
+        .profileCard()
+    }
+}
+
+private extension View {
+    /// The chrome every card on this screen shares.
+    func profileCard() -> some View {
+        padding(20)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+            )
+            .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
+            .padding(.horizontal, 20)
     }
 }
 
@@ -268,6 +432,30 @@ private struct ActionRow: View {
             )
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - StreakBadge
+
+private struct StreakBadge: View {
+    let systemImage: String
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: systemImage)
+                .resizable().scaledToFit().frame(width: 14, height: 14)
+                .foregroundColor(.primaryBlue)
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.primaryBlue.opacity(0.75))
+            Text(value)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.primaryBlue)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .background(Capsule().fill(Color.primaryBlue.opacity(0.12)))
     }
 }
 

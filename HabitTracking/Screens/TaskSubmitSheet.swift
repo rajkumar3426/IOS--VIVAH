@@ -1,17 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Longest video the app will record. Two seconds under the 60s ceiling
+/// weekly_public enforces server side, so a clip taken right up to the stop is
+/// never rejected after a full upload.
+let maxVideoSeconds = 58
+
 /// Full submit UI for an open task. Mirrors Android `TaskBottomSheetContent`.
 ///
 /// The host receives:
 ///   - `proof`: a local file path (camera/video/audio/doc) **or** the typed text
 ///     proof when proofType is TEXT.
 ///   - `input`: the optional textual answer (dropdown choice, time, count, etc.).
-///   - The host is responsible for base64-encoding `proof` (when it's a file)
-///     and calling `Repository.submitTask`.
+///   - `answerChoice`: which of `TaskData.answerChoices` the user picked on an
+///     either/or task, nil on every other one — the server branches on it.
+///   - The host posts the file itself; team4_habit_submit.php reads proof from
+///     `$_FILES`, so nothing is encoded here.
 struct TaskSubmitSheet: View {
     let taskData: TaskData
-    var onSubmit: (_ proof: String, _ input: String?) -> Void
+    var onSubmit: (_ proof: String, _ input: String?, _ answerChoice: String?) -> Void
 
     // Form state
     @State private var textInput: String = ""           // dropdown / answer value
@@ -19,6 +26,11 @@ struct TaskSubmitSheet: View {
     @State private var proofText: String = ""           // direct binding for text-proof TextField
     @State private var submitted: Bool = false
     @State private var showDropdown: Bool = false
+
+    /* Either/or tasks (Daily Learning) let the user answer one of several ways,
+       so the answer type is picked first and only that input is then shown —
+       rendering all of them made it look like all were required. */
+    @State private var eitherChoice: String? = nil
 
     // Picker presentation
     @State private var showVideoCamera: Bool = false
@@ -38,9 +50,28 @@ struct TaskSubmitSheet: View {
     // Toast
     @State private var toast: String? = nil
 
+
     // MARK: - Derived
-    private var lowerTitle: String { taskData.title.lowercased() }
-    private var pTypeUp: String { taskData.proofType.uppercased() }
+
+    private var showProofInput: Bool {
+        !taskData.allowsEither || (eitherChoice != nil && eitherChoice != "Text")
+    }
+    private var showTextInput: Bool {
+        !taskData.allowsEither || eitherChoice == "Text"
+    }
+
+    /// The picked answer type decides which picker to show, so it overrides the
+    /// card's own proofType — "Image" needs the camera, "Audio" the recorder.
+    private var effectiveProofType: String {
+        guard taskData.allowsEither, let choice = eitherChoice else { return taskData.proofType }
+        switch choice {
+        case "Image": return "Photos"
+        case "Audio": return "Audios"
+        default:      return taskData.proofType
+        }
+    }
+
+    private var pTypeUp: String { effectiveProofType.uppercased() }
     private var isAudio: Bool   { ["AUDIO", "AUDIOS", "VOICE"].contains(pTypeUp) }
     private var isVideo: Bool   { ["VIDEO", "VIDEOS"].contains(pTypeUp) }
     private var isPhoto: Bool   { ["PHOTO", "PHOTOS"].contains(pTypeUp) }
@@ -53,9 +84,14 @@ struct TaskSubmitSheet: View {
 
     private var ansType: String { taskData.answerType }
     private var ansLower: String { ansType.lowercased() }
-    private var isRichText: Bool { ansLower.contains("rich") || ansLower.contains("text") }
+    /// Only a habit that asks for a paragraph gets the tall box. Plain "Text" is
+    /// a one-liner like the Business Center ID.
+    private var isRichText: Bool { ansLower.contains("rich") || ansLower.contains("long") }
     private var isCount: Bool    { ansLower.contains("count") || ansLower.contains("number") }
     private var isTime: Bool     { ansLower.contains("time") }
+    /// Placeholder for the typed field — the answer type alone reads as
+    /// "Enter Text", which says nothing useful.
+    private var inputWhat: String { taskData.inputHint ?? ansType }
 
     // MARK: - Body
 
@@ -65,21 +101,7 @@ struct TaskSubmitSheet: View {
                 VStack(spacing: 0) {
                     // Task animation framed in a soft brand-tinted container
                     // for a cleaner presentation than a bare cropped GIF.
-                    ZStack {
-                        LinearGradient(
-                            colors: [
-                                Color.primaryBlue.opacity(0.10),
-                                Color.darkBlue.opacity(0.06)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        GIFImage(name: gifAsset(for: lowerTitle))
-                            .frame(width: 104, height: 104)
-                            .clipShape(RoundedRectangle(cornerRadius: 20))
-                    }
-                    .frame(width: 132, height: 132)
-                    .clipShape(RoundedRectangle(cornerRadius: 28))
+                    HabitArtwork(title: taskData.title)
 
                     Spacer().frame(height: 20)
 
@@ -104,14 +126,19 @@ struct TaskSubmitSheet: View {
 
                     Spacer().frame(height: 24)
 
-                    if taskData.requiredProofCount > 0 {
+                    if taskData.allowsEither {
+                        answerChoiceSection
+                        Spacer().frame(height: 16)
+                    }
+
+                    if taskData.requiredProofCount > 0 && showProofInput {
                         proofSection
                     }
 
                     if !taskData.dropdownOptions.isEmpty {
                         Spacer().frame(height: 16)
                         dropdownSection
-                    } else if ansType != "None" && ansType != "NONE" && ansType != "DROPDOWN" {
+                    } else if showTextInput && ansType != "None" && ansType != "NONE" && ansType != "DROPDOWN" {
                         Spacer().frame(height: 12)
                         answerInputSection
                     }
@@ -122,6 +149,7 @@ struct TaskSubmitSheet: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 16)
+                .measuringSheetContentHeight()
             }
 
             if let t = toast {
@@ -134,6 +162,7 @@ struct TaskSubmitSheet: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .fittedSheet()
         .fullScreenCover(isPresented: $showPhotoPicker) {
             if photoUseCamera {
                 CameraPicker(
@@ -206,6 +235,73 @@ struct TaskSubmitSheet: View {
         }
     }
 
+    // MARK: - Answer-type choice (either/or tasks)
+
+    @ViewBuilder
+    private var answerChoiceSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How would you like to answer?")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.gray)
+                .padding(.leading, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 12) {
+                ForEach(taskData.answerChoices, id: \.self) { choice in
+                    Button {
+                        eitherChoice = choice
+                        /* Switching answer type discards the others so the
+                           submit cannot carry, say, a stale audio file up
+                           alongside text — and an audio picked before switching
+                           to Image would go up under the wrong key. */
+                        proofValue = nil
+                        showAudioRecorder = false
+                        if choice != "Text" { textInput = "" }
+                    } label: {
+                        Text(answerChoiceLabel(choice))
+                            .font(.system(size: 13, weight: eitherChoice == choice ? .bold : .medium))
+                            .foregroundColor(eitherChoice == choice ? .primaryBlue : .gray)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14)
+                                    .fill(
+                                        eitherChoice == choice
+                                            ? Color.primaryBlue.opacity(0.10)
+                                            : Color.clear
+                                    )
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14)
+                                    .stroke(
+                                        eitherChoice == choice
+                                            ? Color.primaryBlue
+                                            : Color.gray.opacity(0.35),
+                                        lineWidth: eitherChoice == choice ? 1.5 : 1
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(submitted)
+                }
+            }
+        }
+    }
+
+    /// Chip caption for an answer type. Unknown types fall back to their own
+    /// name, so a type added server-side still renders rather than showing a
+    /// blank chip.
+    private func answerChoiceLabel(_ choice: String) -> String {
+        switch choice {
+        case "Text":  return "✍️ Text"
+        case "Audio": return "🎙️ Audio"
+        case "Image": return "📸 Image"
+        default:      return choice
+        }
+    }
+
     // MARK: - Proof section
 
     @ViewBuilder
@@ -215,7 +311,7 @@ struct TaskSubmitSheet: View {
                 if isPhoto {
                     pickButton("📷 Add Photo \(countLabel)") { showPhotoSourceDialog = true }
                 } else if isVideo {
-                    pickButton("🎥 Record Video \(countLabel)") { showVideoCamera = true }
+                    pickButton("🎥 Record Video (max \(maxVideoSeconds)s)") { showVideoCamera = true }
                 } else if isDoc {
                     pickButton("📄 Select Document \(countLabel)") { showDocumentPicker = true }
                 } else if isAudio {
@@ -386,7 +482,7 @@ struct TaskSubmitSheet: View {
                         }
                 } else {
                     TextField(
-                        "Enter \(ansType)\(isCount ? " (Numbers only)" : "")",
+                        "Enter \(inputWhat)\(isCount ? " (numbers only)" : "")",
                         text: $textInput
                     )
                     .keyboardType(isCount ? .numberPad : .default)
@@ -475,20 +571,42 @@ struct TaskSubmitSheet: View {
         let needsInput = ansType != "None" && ansType != "NONE"
         let inputFilled = !textInput.isEmpty
 
-        if needsProof && !proofFilled {
-            showToast("Missing Proof: Please upload \(taskData.proofType)")
-            return
-        }
-        if needsInput && !inputFilled {
-            showToast("Missing Input: Please enter \(ansType)")
-            return
+        // Either/or habits (Daily Learning) are satisfied by one of the choices,
+        // so they are validated against the picked answer type rather than the
+        // all-of checks below.
+        if taskData.allowsEither {
+            switch eitherChoice {
+            case nil:
+                showToast("Please choose \(taskData.answerChoices.joined(separator: " or "))")
+                return
+            case "Text" where !inputFilled:
+                showToast("Please enter your learning text")
+                return
+            case "Audio" where !proofFilled:
+                showToast("Please record or select an audio")
+                return
+            case "Image" where !proofFilled:
+                showToast("Please capture or select an image")
+                return
+            default:
+                break
+            }
+        } else {
+            if needsProof && !proofFilled {
+                showToast("Missing Proof: Please upload \(effectiveProofType)")
+                return
+            }
+            if needsInput && !inputFilled {
+                showToast("Missing Input: Please enter \(inputWhat)")
+                return
+            }
         }
 
         guard !submitted else { return }
         submitted = true
         let proof = proofValue ?? textInput
         let input = textInput.isEmpty ? nil : textInput
-        onSubmit(proof, input)
+        onSubmit(proof, input, eitherChoice)
     }
 
     // MARK: - Toast

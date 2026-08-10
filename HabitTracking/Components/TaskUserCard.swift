@@ -9,8 +9,12 @@ struct TaskUserCard: View {
     var body: some View {
         GeometryReader { geo in
             let cardW = geo.size.width
-            let imageBox  = clamp(cardW * 0.46, min: 58, max: 96)
-            let imageInner = clamp(cardW * 0.40, min: 50, max: 84)
+            /* The card is square either way, but the completed variant stacks an
+               extra row inside it — the points pill. Artwork at the pending size
+               pushed that pill off the bottom edge, so the done state trades
+               image for room. */
+            let imageBox  = clamp(cardW * (isDone ? 0.36 : 0.46), min: 46, max: 96)
+            let imageInner = clamp(cardW * (isDone ? 0.30 : 0.40), min: 38, max: 84)
             let pad       = clamp(cardW * 0.08, min: 8,  max: 16)
             let titleFont = clamp(cardW * 0.095, min: 13, max: 18)
             let subFont   = clamp(cardW * 0.072, min: 10, max: 13)
@@ -75,31 +79,40 @@ struct TaskUserCard: View {
                     Spacer().frame(height: 4)
 
                     if isDone {
-                        if let inputValue = taskData.inputValue, !inputValue.isEmpty {
-                            Text(inputValue)
-                                .font(.system(size: badgeFont))
-                                .foregroundColor(Color.white.opacity(0.80))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .padding(.horizontal, 4)
-                            Spacer().frame(height: 3)
-                        } else {
-                            Spacer().frame(height: 6)
-                        }
-                        Text("✓ Completed")
-                            .font(.system(size: badgeFont, weight: .bold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(Color.white.opacity(0.22))
-                            )
+                        /* Points only. The typed answer used to sit here too and
+                           pushed the points pill off the bottom of the square —
+                           Walking showed "10000" and no score at all. It is on
+                           the detail sheet, one tap away. */
+                        Spacer().frame(height: 4)
+                        Text(
+                            // A habit can be submitted and still score nothing
+                            // (a late wake-up, an off-target step count), so the
+                            // badge reports the points rather than implying the
+                            // task paid out.
+                            taskData.earnedPoints > 0
+                                ? "✓ +\(taskData.earnedPoints) pts"
+                                : "✓ Submitted · 0 pts"
+                        )
+                        .font(.system(size: badgeFont, weight: .bold))
+                        .foregroundColor(.white)
+                        // Wrapping to a second line would push the pill off the
+                        // card's bottom edge again.
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(Color.white.opacity(0.22))
+                        )
                     } else {
-                        Text("\(taskData.currentProofCount)/\(taskData.requiredProofCount) Submitted")
-                            .font(.system(size: subFont))
-                            .foregroundColor(Color.white.opacity(0.85))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        Text(
+                            taskData.progressLabel
+                                ?? "\(taskData.currentProofCount)/\(taskData.requiredProofCount) Submitted"
+                        )
+                        .font(.system(size: subFont))
+                        .foregroundColor(Color.white.opacity(0.85))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     }
                 }
                 .padding(pad)
@@ -140,22 +153,9 @@ private func clamp(_ v: CGFloat, min lo: CGFloat, max hi: CGFloat) -> CGFloat {
 private struct TaskIconImage: View {
     let title: String
 
-    private var assetName: String {
-        let t = title.lowercased()
-        switch true {
-        case t.contains("wake"), t.contains("morning"), t.contains("alarm"): return "wake_up"
-        case t.contains("math"), t.contains("solve"), t.contains("calculate"): return "math"
-        case t.contains("run"),  t.contains("walk"),  t.contains("exercise"): return "run"
-        case t.contains("read"), t.contains("book"),  t.contains("learn"):    return "read"
-        case t.contains("social"), t.contains("share"):                       return "social"
-        case t.contains("groom"),  t.contains("enhance"):                     return "grooming"
-        case t.contains("to do"),  t.contains("todo"), t.contains("list"):    return "todo"
-        case t.contains("screen"), t.contains("mobile"), t.contains("addict"):return "screen_time"
-        case t.contains("week"),   t.contains("update"):                      return "weekly"
-        case t.contains("meet"):                                              return "meeting"
-        default:                                                              return "engage"
-        }
-    }
+    /// Shares the sheets' mapping so a habit never shows one artwork on the card
+    /// and a different one when opened.
+    private var assetName: String { gifAsset(for: title.lowercased()) }
 
     var body: some View {
         if let frame = GIFImage.firstFrame(named: assetName) {

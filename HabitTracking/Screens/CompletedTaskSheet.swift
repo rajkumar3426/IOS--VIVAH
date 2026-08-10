@@ -7,27 +7,52 @@ struct CompletedTaskSheet: View {
 
     @State private var showProofPreview: Bool = false
 
-    private var lowerTitle: String { taskData.title.lowercased() }
 
-    /// Resolves a possibly-relative proof path against the API host.
+
+    /// Resolves a possibly-relative proof path against the API host. Mapped
+    /// proofs already arrive absolute; this covers anything that still comes
+    /// through as a stored server path.
     private var proofUrl: String? {
         guard let raw = taskData.lastProof, !raw.isEmpty else { return nil }
         if raw.hasPrefix("http://") || raw.hasPrefix("https://") ||
             raw.hasPrefix("file://") || raw.hasPrefix("content://") {
             return raw
         }
-        let trimmed = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
-        return "https://habit.shadowws.in/api/" + trimmed
+        return team4MediaUrl(raw) ?? raw
     }
 
+    /* The habit was accepted either way — what differs is whether it scored.
+       Calling a 0-point submission "Not Approved" read as a rejection, which it
+       is not: a late wake-up is recorded, it just pays nothing. */
+    private var scored: Bool { taskData.earnedPoints > 0 }
+
     private var statusText: String {
-        taskData.isApproved == 1 ? "Not Approved" : "Success"
+        scored ? "Completed · +\(taskData.earnedPoints) points" : "Submitted · 0 points"
     }
 
     private var statusColor: Color {
-        taskData.isApproved == 1
-            ? Color(red: 0xE5 / 255.0, green: 0x39 / 255.0, blue: 0x35 / 255.0)
-            : .successGreen
+        scored
+            ? .successGreen
+            : Color(red: 0xF5 / 255.0, green: 0x7C / 255.0, blue: 0x00 / 255.0)
+    }
+
+    /// Daily Learning banks an audio or an image under one card, so the card's
+    /// own proofType cannot say which of them actually arrived — the stored
+    /// file's extension can.
+    private var previewType: String {
+        guard let url = proofUrl?.split(separator: "?").first?.lowercased() else {
+            return taskData.proofType
+        }
+        if [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic"].contains(where: url.hasSuffix) {
+            return "Photos"
+        }
+        if [".mp4", ".mov", ".webm", ".mkv", ".3gp"].contains(where: url.hasSuffix) {
+            return "Videos"
+        }
+        if [".mp3", ".m4a", ".wav", ".ogg", ".aac"].contains(where: url.hasSuffix) {
+            return "Audios"
+        }
+        return taskData.proofType
     }
 
     var body: some View {
@@ -35,21 +60,7 @@ struct CompletedTaskSheet: View {
             VStack(spacing: 0) {
                 // Task animation framed in a soft brand-tinted container to
                 // match the task-detail sheet for a consistent look.
-                ZStack {
-                    LinearGradient(
-                        colors: [
-                            Color.primaryBlue.opacity(0.10),
-                            Color.darkBlue.opacity(0.06)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    GIFImage(name: gifAsset(for: lowerTitle))
-                        .frame(width: 104, height: 104)
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                }
-                .frame(width: 132, height: 132)
-                .clipShape(RoundedRectangle(cornerRadius: 28))
+                HabitArtwork(title: taskData.title)
 
                 Spacer().frame(height: 20)
 
@@ -102,12 +113,14 @@ struct CompletedTaskSheet: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 12)
+            .measuringSheetContentHeight()
         }
+        .fittedSheet()
         .fullScreenCover(isPresented: $showProofPreview) {
             if let proofUrl = proofUrl {
                 MediaPreviewDialog(
                     urlString: proofUrl,
-                    proofType: taskData.proofType,
+                    proofType: previewType,
                     onDismiss: { showProofPreview = false }
                 )
             }
@@ -177,7 +190,7 @@ struct CompletedTaskSheet: View {
                 .foregroundColor(.gray)
                 .padding(.leading, 4)
 
-            let kind = ProofMediaKind.classify(proofType: taskData.proofType, urlString: url)
+            let kind = ProofMediaKind.classify(proofType: previewType, urlString: url)
 
             Button {
                 showProofPreview = true
@@ -242,7 +255,7 @@ struct CompletedTaskSheet: View {
             .frame(width: 48, height: 48)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(taskData.proofType.capitalized)
+                Text(previewType.capitalized)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(.darkBlue)
                 Text("Tap to preview")
@@ -262,7 +275,7 @@ struct CompletedTaskSheet: View {
     }
 
     private func iconForProofType() -> String {
-        let p = taskData.proofType.uppercased()
+        let p = previewType.uppercased()
         if p.contains("DOCUMENT") { return "list.bullet.rectangle" }
         if p.contains("AUDIO") || p.contains("VOICE") { return "waveform" }
         if p.contains("VIDEO") { return "video.fill" }

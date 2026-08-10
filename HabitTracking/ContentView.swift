@@ -1,30 +1,43 @@
 import SwiftUI
 
 struct ContentView: View {
+    /// Login -> Daily/Weekly picker -> task grid. The picker is its own phase so
+    /// backing out of the grid returns there instead of dropping the user out to
+    /// the login form.
+    private enum Phase {
+        case auth, mode, tasks
+    }
+
     @State private var repo = Repository.shared
-    @State private var isLoggedIn = false
+    @State private var phase: Phase = .auth
 
     var body: some View {
         Group {
-            if isLoggedIn {
-                UserScreen(onLogout: {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        isLoggedIn = false
-                    }
-                })
-                .transition(.opacity)
-            } else {
-                AuthScreen(onLoginSuccess: {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        isLoggedIn = true
-                    }
-                })
+            switch phase {
+            case .auth:
+                AuthScreen(onLoginSuccess: { go(to: .mode) })
+                    .transition(.opacity)
+            case .mode:
+                TaskModeScreen(onModeReady: { go(to: .tasks) })
+                    .transition(.opacity)
+            case .tasks:
+                UserScreen(
+                    onLogout: {
+                        repo.logout()
+                        go(to: .auth)
+                    },
+                    onSwitchMode: { go(to: .mode) }
+                )
                 .transition(.opacity)
             }
         }
         .onAppear {
-            isLoggedIn = (repo.loggedInUser != nil)
+            if repo.loggedInUser != nil { phase = .mode }
         }
+    }
+
+    private func go(to next: Phase) {
+        withAnimation(.easeInOut(duration: 0.25)) { phase = next }
     }
 }
 

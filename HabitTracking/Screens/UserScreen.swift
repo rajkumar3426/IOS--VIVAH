@@ -2,6 +2,7 @@ import SwiftUI
 
 struct UserScreen: View {
     var onLogout: () -> Void = {}
+    var onSwitchMode: () -> Void = {}
 
     @State private var repo = Repository.shared
 
@@ -34,6 +35,10 @@ struct UserScreen: View {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Team 4 tracks a habit streak instead of a level ladder, so the Level tab
+    /// is dropped for them and the streak shows on the Profile tab instead.
+    private var showLevelTab: Bool { (userProfile?.teamId ?? 0) != 4 }
+
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
@@ -43,7 +48,7 @@ struct UserScreen: View {
                     switch selectedTab {
                     case 0:
                         taskGrid
-                    case 1:
+                    case 1 where showLevelTab:
                         if let p = userProfile {
                             LevelTab(profile: p)
                         } else {
@@ -105,16 +110,20 @@ struct UserScreen: View {
         }
         // Submit-task sheet
         .sheet(item: $selectedTaskForSheet) { task in
-            TaskSubmitSheet(taskData: task) { proof, input in
-                handleSubmit(taskData: task, proof: proof, input: input)
+            TaskSubmitSheet(taskData: task) { proof, input, answerChoice in
+                handleSubmit(
+                    taskData: task,
+                    proof: proof,
+                    input: input,
+                    answerChoice: answerChoice
+                )
             }
-            .presentationDetents([.large])
+            // The detents come from the sheet itself — it sizes to its content.
             .presentationDragIndicator(.visible)
         }
         // Completed-task read-only sheet
         .sheet(item: $selectedCompletedTask) { task in
             CompletedTaskSheet(taskData: task)
-                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .toast(message: $submitErrorMessage)
@@ -145,9 +154,30 @@ struct UserScreen: View {
                     Text("Hello, \(userProfile?.userName ?? repo.loggedInUser?.userName ?? "")")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
-                    Text("Level \(userProfile?.levelNumber ?? 1)")
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.8))
+
+                    if showLevelTab {
+                        Text("Level \(userProfile?.levelNumber ?? 1)")
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.8))
+                    } else {
+                        // Team 4: the header line doubles as the way back to the
+                        // Daily/Weekly picker.
+                        Button(action: onSwitchMode) {
+                            HStack(spacing: 2) {
+                                Text(repo.taskMode == .weekly ? "Weekly Tasks" : "Daily Tasks")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.white)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.white.opacity(0.18)))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 3)
+                    }
                 }
 
                 Spacer()
@@ -245,8 +275,10 @@ struct UserScreen: View {
         HStack(spacing: 0) {
             AnimatedNavItem(label: "Tasks",   system: "list.bullet",
                             isSelected: selectedTab == 0) { selectedTab = 0 }
-            AnimatedNavItem(label: "Level",   system: "star.fill",
-                            isSelected: selectedTab == 1) { selectedTab = 1 }
+            if showLevelTab {
+                AnimatedNavItem(label: "Level",   system: "star.fill",
+                                isSelected: selectedTab == 1) { selectedTab = 1 }
+            }
             AnimatedNavItem(label: "Profile", system: "person.fill",
                             isSelected: selectedTab == 2) { selectedTab = 2 }
         }
@@ -278,7 +310,12 @@ struct UserScreen: View {
 
     // MARK: - Submit flow
 
-    private func handleSubmit(taskData: TaskData, proof: String, input: String?) {
+    private func handleSubmit(
+        taskData: TaskData,
+        proof: String,
+        input: String?,
+        answerChoice: String?
+    ) {
         // Close the sheet up front and lock it shut so a stray recomposition
         // mid-flight can't re-open it.
         selectedTaskForSheet = nil
@@ -286,47 +323,35 @@ struct UserScreen: View {
         Task { @MainActor in
             isSubmitting = true
 
-            // 1) If `proof` looks like a local file path, base64-encode it.
-            let isAudioProof = ["AUDIO", "AUDIOS", "VOICE"]
-                .contains(taskData.proofType.uppercased())
-            let finalProof: String = await {
-                if FileManager.default.fileExists(atPath: proof) {
-                    let url = URL(fileURLWithPath: proof)
-                    return await MediaEncoder.encodeFile(at: url, isAudio: isAudioProof) ?? proof
-                }
-                return proof
-            }()
-
             guard let user = repo.loggedInUser else {
                 isSubmitting = false
                 return
             }
 
-            // 2) Submit
-            // Blank-safe: the refreshed profile carries "" when the server
-            // omits userInfo.userId, and an empty id makes work_flow.php
-            // answer "Session expired".
+            /* team4_habit_submit.php reads the proof from $_FILES, so the file
+               goes to the repository as a path and is streamed up as a
+               multipart part — no base64 round-trip. A text-only answer arrives
+               here as the typed string, which is not a file and so posts none. */
+            let proofPath = FileManager.default.fileExists(atPath: proof) ? proof : nil
+
             let result = await repo.submitTask(
                 taskId: taskData.taskId,
-                userId: userProfile?.userId.nonBlank ?? user.userId,
-                userName: userProfile?.userName.nonBlank ?? user.userName,
-                imageData: finalProof,
-                proofCount: taskData.currentProofCount + 1,
-                inputVal: input
+                proofPath: proofPath,
+                inputVal: input,
+                answerChoice: answerChoice
             )
 
-            // 3) Refresh task list + user
+            // Refresh task list + user
             let (apiUser, apiTasks) = await repo.fetchApiData(
                 userName: user.userName,
                 password: user.password
             )
             taskList = apiTasks
 
-            // 4) Hide overlay
             isSubmitting = false
             MediaEncoder.clearTempCache()
 
-            // 5) Apply score / fly bubble
+            // Apply score / fly bubble
             if result.status == 0, let sub = result.data {
                 if let apiUser = apiUser {
                     userProfile = apiUser
@@ -348,7 +373,8 @@ struct UserScreen: View {
                                 withAnimation { displayedScore = apiUser.totalPoints }
                             }
                             // Trigger a second refresh once the bubble lands so
-                            // any side-effects from points (level-up etc) appear.
+                            // any side-effects from points (streak, new
+                            // completion) appear.
                             Task { @MainActor in
                                 let (postUser, postTasks) = await repo.fetchApiData(
                                     userName: user.userName,
@@ -415,6 +441,15 @@ struct UserScreen: View {
     @MainActor
     private func refresh(triggerLifelinePopup: Bool) async {
         guard let user = repo.loggedInUser else { return }
+
+        // Paint what TaskModeScreen already fetched rather than an empty grid
+        // while the refresh below is in flight.
+        if taskList.isEmpty { taskList = repo.cachedTasks }
+        if userProfile == nil {
+            userProfile = repo.cachedProfile
+            displayedScore = repo.cachedProfile?.todayTotalPoints ?? 0
+        }
+
         let (apiUser, apiTasks) = await repo.fetchApiData(
             userName: user.userName,
             password: user.password
@@ -431,7 +466,10 @@ struct UserScreen: View {
                 lifelinePopupShown = true
             }
         }
-        taskList = apiTasks
+        /* A successful habit fetch always yields cards (7 daily, 2 weekly), so
+           an empty list means the call failed — keep what is on screen instead
+           of blanking the grid. */
+        if !apiTasks.isEmpty { taskList = apiTasks }
     }
 }
 
